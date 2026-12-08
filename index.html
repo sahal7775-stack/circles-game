@@ -599,7 +599,7 @@ function viewTeacher(s){
   const body = {scores:tScores,teams:tTeams,board:tBoard,store:tStore,log:tLog,settings:tSettings}[tUI.tab](s);
   return h('div',{},
     h('div',{class:'tabs noprint'},tabs.map(([k,l])=>h('button',{class:tUI.tab===k?'on':'',onclick:()=>{tUI.tab=k;justNavigated=true;render();}},l)),
-      h('span',{style:'margin-inline-start:auto'}, s.settings.storeOpen?h('span',{class:'pill'},'🟢 المتجر مفتوح'):h('span',{class:'pill closed'},'🔴 المتجر مغلق'))),
+      h('span',{style:'margin-inline-start:auto',class:'row'}, soundBtn(), s.settings.storeOpen?h('span',{class:'pill'},'🟢 المتجر مفتوح'):h('span',{class:'pill closed'},'🔴 المتجر مغلق'))),
     body);
 }
 
@@ -983,41 +983,66 @@ window.addEventListener('hashchange',()=>{ justNavigated=true; render(); window.
 $('#school').textContent=SCHOOL+' · الدراسات الإسلامية - أولى متوسط';
 /* ================== الأصوات (نغمات قصيرة، ليست موسيقى) ================== */
 const Sound={
-  ctx:null, seen:null,
+  cache:{}, seen:null, unlocked:false,
   on(){ return localStorage.getItem('circles_sound')!=='off'; },
-  unlock(){ try{ if(!this.ctx) this.ctx=new (window.AudioContext||window.webkitAudioContext)(); if(this.ctx.state==='suspended') this.ctx.resume(); }catch(e){} },
-  tone(freq,start,dur,type='sine',vol=0.25){
-    const c=this.ctx, o=c.createOscillator(), g=c.createGain();
-    o.type=type; o.frequency.value=freq; o.connect(g); g.connect(c.destination);
-    const t=c.currentTime+start; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
-    o.start(t); o.stop(t+dur+0.05);
+  /* نبني ملف WAV صغيرًا من نغمات بسيطة، ويُشغَّل كعنصر صوت عادي (يعمل حتى لو الجوال على الصامت في الآيفون) */
+  wav(notes){
+    const rate=22050; let total=0; notes.forEach(n=>total=Math.max(total,n[1]+n[2]));
+    const len=Math.ceil(total*rate), data=new Float32Array(len);
+    for(const [f,start,dur,vol,shape] of notes){
+      const s0=Math.floor(start*rate), n=Math.floor(dur*rate);
+      for(let i=0;i<n && s0+i<len;i++){
+        const t=i/rate, env=Math.min(1,i/(rate*0.01))*Math.exp(-3*t/dur);
+        let v=Math.sin(2*Math.PI*f*t); if(shape==='sq') v=v>0?0.6:-0.6;
+        v+=0.3*Math.sin(4*Math.PI*f*t);
+        data[s0+i]+=v*env*(vol||0.6);
+      }
+    }
+    const buf=new ArrayBuffer(44+len*2), dv=new DataView(buf);
+    const w=(o,str)=>{for(let i=0;i<str.length;i++) dv.setUint8(o+i,str.charCodeAt(i));};
+    w(0,'RIFF'); dv.setUint32(4,36+len*2,true); w(8,'WAVE'); w(12,'fmt '); dv.setUint32(16,16,true); dv.setUint16(20,1,true); dv.setUint16(22,1,true);
+    dv.setUint32(24,rate,true); dv.setUint32(28,rate*2,true); dv.setUint16(32,2,true); dv.setUint16(34,16,true); w(36,'data'); dv.setUint32(40,len*2,true);
+    for(let i=0;i<len;i++){ const v=Math.max(-1,Math.min(1,data[i])); dv.setInt16(44+i*2,v*32000,true); }
+    return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
   },
-  play(kind){
-    if(!this.on()) return; this.unlock(); if(!this.ctx) return;
-    if(kind==='bonus'){ this.tone(880,0,0.18,'triangle'); this.tone(1175,0.12,0.25,'triangle'); }   /* دينغ-دونغ صاعد */
-    else if(kind==='cap'){ this.tone(660,0,0.12,'square',0.12); this.tone(660,0.18,0.12,'square',0.12); this.tone(440,0.36,0.3,'square',0.12); } /* تنبيه: انتهت الدوائر */
+  url(kind){
+    if(!this.cache[kind]){
+      this.cache[kind] = kind==='bonus'
+        ? this.wav([[880,0,0.35,0.7],[1175,0.15,0.45,0.7],[1568,0.32,0.6,0.6]])            /* دينغ-دينغ-دونغ صاعد */
+        : this.wav([[660,0,0.15,0.5,'sq'],[660,0.2,0.15,0.5,'sq'],[440,0.4,0.45,0.5,'sq']]); /* تنبيه: انتهت الدوائر */
+    }
+    return this.cache[kind];
+  },
+  unlock(){
+    if(this.unlocked) return; this.unlocked=true;
+    try{ const a=new Audio(this.url('bonus')); a.volume=0; const p=a.play(); if(p&&p.catch) p.catch(()=>{this.unlocked=false;}); }catch(e){ this.unlocked=false; }
+  },
+  play(kind, force){
+    if(!force && !this.on()) return;
+    try{ const a=new Audio(this.url(kind)); a.volume=1; const p=a.play(); if(p&&p.catch) p.catch(()=>toast('اضغط على الصفحة مرة ليعمل الصوت',true)); }catch(e){}
   },
   check(s){
     const keys=Object.keys(s.log);
     if(!this.seen){ this.seen=new Set(keys); return; }
     const r=route(); const me = r==='store' ? myTeam(s) : null;
-    const fresh=keys.filter(k=>!this.seen.has(k)).map(k=>s.log[k]).sort((a,b)=>a.t-b.t);
+    const fresh=keys.filter(k=>!this.seen.has(k)).map(k=>s.log[k]);
     keys.forEach(k=>this.seen.add(k));
     const kinds=new Set();
     for(const l of fresh){
       if(l.ev!=='bonus' && l.ev!=='cap') continue;
-      if(r==='board' || (r==='store' && me && l.tid===me)) kinds.add(l.ev);
+      if(r==='board' || r==='teacher' || (r==='store' && me && l.tid===me)) kinds.add(l.ev);
     }
     if(kinds.has('bonus')) this.play('bonus');
-    if(kinds.has('cap')) setTimeout(()=>this.play('cap'), kinds.has('bonus')?700:0);
+    if(kinds.has('cap')) setTimeout(()=>this.play('cap'), kinds.has('bonus')?900:0);
   }
 };
-document.addEventListener('pointerdown',()=>Sound.unlock(),{once:false,passive:true});
+document.addEventListener('pointerdown',()=>Sound.unlock(),{passive:true});
 function soundBtn(){
-  const b=h('button',{style:'font-size:13px;padding:4px 10px',onclick:()=>{
-    const off=Sound.on(); localStorage.setItem('circles_sound',off?'off':'on'); Sound.unlock();
-    if(!off) Sound.play('bonus'); justNavigated=true; render(); }},Sound.on()?'🔊 الصوت يعمل':'🔇 الصوت مطفأ');
-  return b;
+  const on=Sound.on();
+  return h('span',{class:'row',style:'gap:4px'},
+    h('button',{style:'font-size:13px;padding:4px 10px',title:on?'اضغط لإطفاء الصوت':'اضغط لتشغيل الصوت',onclick:()=>{
+      localStorage.setItem('circles_sound',on?'off':'on'); if(!on) Sound.play('bonus',true); justNavigated=true; render(); }},on?'🔊 الصوت: يعمل':'🔇 الصوت: مطفأ'),
+    h('button',{style:'font-size:13px;padding:4px 10px',onclick:()=>{ Sound.play('bonus',true); setTimeout(()=>Sound.play('cap',true),1100); }},'🔔 تجربة'));
 }
 DB.on(s=>{ Sound.check(s); render(); });
 DB.init();
