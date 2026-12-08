@@ -153,7 +153,8 @@ th{font-size:13px;color:var(--muted);font-weight:500}
 const COLORS = ['#2E86DE','#E4572E','#17A398','#8E6CEF','#E0A100','#D6408B','#4E9F3D','#5D6D7E','#00A8CC','#A0522D','#C0392B','#2C3E91','#7FB800'];
 const MAX_TEAMS = 13;
 const MIN_SIZE = 6, MAX_SIZE = 20, DEFAULT_SIZE = 10;
-const BONUS = 5;
+const DEFAULT_BONUS = 10;
+const CIRCLE_EFFECTS = ['circle','jump'];
 const ITEMS = [
   {k:'f', label:'مطوية', v:10},
   {k:'h', label:'الحضور', v:5},
@@ -231,7 +232,7 @@ function startSpots(N){
 
 /* ================== الحالة ================== */
 function defaultState(){
-  return {settings:{storeOpen:false,pin:'1234',size:DEFAULT_SIZE,tools:defaultTools()},teams:{},cells:{},traps:{},bonuses:{},scores:{},log:{},requests:{}};
+  return {settings:{storeOpen:false,pin:'1234',size:DEFAULT_SIZE,bonus:DEFAULT_BONUS,tools:defaultTools()},teams:{},cells:{},traps:{},bonuses:{},scores:{},log:{},requests:{}};
 }
 function normalize(raw){
   const s = raw ? JSON.parse(JSON.stringify(raw)) : defaultState();
@@ -250,13 +251,14 @@ function normalize(raw){
     if(!raw || !raw.settings || !raw.settings.tools) s.settings.tools=defaultTools(raw&&raw.settings&&raw.settings.prices);
   }
   delete s.settings.prices;
+  if(s.settings.bonus===undefined) s.settings.bonus=DEFAULT_BONUS;
   s.settings.tools = s.settings.tools || {};
   for(const t of Object.values(s.settings.tools)){ t.price=+t.price||0; t.limit=+t.limit||0; if(t.on===undefined) t.on=true; }
-  for(const t of Object.values(s.teams)){ t.members=t.members||{}; t.balance=t.balance||0; t.earned=t.earned||0; t.bonus=t.bonus||0; t.used=t.used||{}; }
+  for(const t of Object.values(s.teams)){ t.members=t.members||{}; t.balance=t.balance||0; t.earned=t.earned||0; t.bonus=t.bonus||0; t.used=t.used||{}; t.cap=+t.cap||0; t.bought=+t.bought||0; }
   return s;
 }
-function addLog(s,text){
-  s.log[uid('l')] = {t:Date.now(), x:text};
+function addLog(s,text,extra){
+  s.log[uid('l')] = Object.assign({t:Date.now(), x:text}, extra||{});
   const keys=Object.keys(s.log).sort((a,b)=>s.log[a].t-s.log[b].t);
   while(keys.length>100) delete s.log[keys.shift()];
 }
@@ -274,6 +276,7 @@ function check(s,tid,toolId,k){
   const tool=s.settings.tools[toolId]; if(!tool||!tool.on) return 'هذه الأداة غير متاحة الآن';
   if(t.frozen) return 'فريقكم مجمّد حتى يُغلق المتجر';
   if(tool.limit && (t.used[toolId]||0)>=tool.limit) return 'وصلتم للحد الأقصى لهذه الأداة ('+tool.limit+')';
+  if(t.cap && CIRCLE_EFFECTS.includes(tool.effect) && t.bought>=t.cap) return 'انتهت دوائركم المسموحة في هذه الجولة ('+t.cap+')';
   if(t.balance<tool.price) return 'رصيدكم لا يكفي ('+tool.price+' فلس)';
   const ef=EFFECTS[tool.effect]; if(!ef) return 'أداة غير معروفة';
   if(ef.target==='none') return '';
@@ -324,6 +327,8 @@ function applyTool(s,tid,toolId,k){
   let msg='تم', bad=false;
   switch(tool.effect){
     case 'circle': case 'jump': {
+      t.bought=(t.bought||0)+1;
+      if(t.cap && t.bought>=t.cap) addLog(s,'🔔 أنهى '+t.name+' دوائره المسموحة في هذه الجولة ('+t.cap+')',{ev:'cap',tid});
       const trapOwner=s.traps[k];
       delete s.traps[k];
       if(trapOwner && trapOwner!==tid && s.teams[trapOwner]){
@@ -392,8 +397,9 @@ function checkBonuses(s){
       const keys=[0,1,2,3].map(k=>tid+'_'+di+'_'+key(r+k*dr,c+k*dc));
       if(keys.some(k=>s.bonuses[k])) return;
       keys.forEach(k=>s.bonuses[k]=1);
-      s.teams[tid].balance+=BONUS; s.teams[tid].bonus+=BONUS;
-      addLog(s,'⭐ '+s.teams[tid].name+' أكمل 4 دوائر متتالية: +'+BONUS);
+      const B=+s.settings.bonus||0;
+      s.teams[tid].balance+=B; s.teams[tid].bonus+=B;
+      addLog(s,'⭐ '+s.teams[tid].name+' أكمل 4 دوائر متتالية: +'+B+' فلس',{ev:'bonus',tid});
     });
   }
 }
@@ -484,10 +490,10 @@ function viewBoard(s){
   )));
   return h('div',{class:'grid2'},
     h('div',{class:'card'}, h('div',{class:'row',style:'justify-content:space-between;margin-bottom:10px'},
-        h('h2',{style:'margin:0'},'لوحة الدوائر'),
+        h('h2',{style:'margin:0'},'لوحة الدوائر'), soundBtn(),
         s.settings.storeOpen?h('span',{class:'pill'},'🟢 المتجر مفتوح'):h('span',{class:'pill closed'},'🔴 المتجر مغلق')),
       boardEl(s,{big:true}),
-      h('p',{class:'muted',style:'text-align:center;margin:10px 0 0'},'★ نقطة البداية · الحلقة الصفراء = درع · 4 دوائر متتالية (أفقي/عمودي/مائل) = +5')),
+      h('p',{class:'muted',style:'text-align:center;margin:10px 0 0'},'★ نقطة البداية · الحلقة الصفراء = درع · 4 دوائر متتالية (أفقي/عمودي/مائل) = +'+s.settings.bonus+' فلس')),
     h('div',{style:'display:grid;gap:18px'},
       h('div',{class:'card'},h('h2',{},'الترتيب'),h('div',{class:'muted',style:'margin-bottom:4px'},'⚪ الدوائر · الرقم الأخضر = الرصيد بالفلس'),leg),
       h('div',{class:'card'},h('h2',{},'آخر الأحداث'),logEl(s,15)))
@@ -568,8 +574,8 @@ function viewStore(s){
         h('div',{class:'card'},
           h('div',{class:'row',style:'gap:10px'},h('span',{class:'dot',style:'width:26px;height:26px;background:'+t.color}),h('div',{style:'flex:1'},h('h2',{style:'margin:0'},t.name),h('div',{class:'muted'},memberNames(t)))),
           h('div',{style:'margin-top:12px'},h('div',{class:'muted'},'الرصيد'),h('div',{class:'balance'},t.balance+' فلس')),
-          h('div',{class:'row',style:'margin-top:8px'},h('span',{class:'pill'},'⚪ '+myCells+' دائرة'),h('span',{class:'pill gold'},'⚠ '+myTraps+' فخ'),h('span',{class:'pill gold'},'⭐ مكافآت '+t.bonus)),
-          h('button',{class:'noprint',style:'margin-top:12px;font-size:13px',onclick:()=>{localStorage.removeItem('circles_me_'+GAME_ID);render();}},'تسجيل خروج')),
+          h('div',{class:'row',style:'margin-top:8px'},h('span',{class:'pill'},'⚪ '+myCells+' دائرة'),h('span',{class:'pill gold'},'⚠ '+myTraps+' فخ'),h('span',{class:'pill gold'},'⭐ مكافآت '+t.bonus), t.cap?h('span',{class:'pill'+(t.bought>=t.cap?' closed':'')},'🛒 الدوائر المتبقية في هذه الجولة: '+Math.max(0,t.cap-t.bought)+' من '+t.cap):null),
+          h('div',{class:'row',style:'margin-top:12px'},h('button',{class:'noprint',style:'font-size:13px',onclick:()=>{localStorage.removeItem('circles_me_'+GAME_ID);render();}},'تسجيل خروج'),soundBtn())),
         h('div',{class:'card'},h('h3',{},'الأدوات'),toolBtns,instantBtn),
         h('div',{class:'card'},h('h3',{},'آخر الأحداث'),logEl(s,8))))
   );
@@ -676,6 +682,7 @@ function tTeams(s){
     h('td',{},Object.entries(t.members).map(([mid,m],ix)=>h('span',{},ix?' و ':'',h('button',{style:'border:0;padding:0;background:none',title:'تعديل',onclick:()=>renameMember(id,mid,m.name)},m.name)))),
     h('td',{},h('span',{class:'code'},t.code)),
     h('td',{},teamCells(s,id).length),
+    h('td',{},h('button',{style:'font-size:13px;padding:5px 8px',title:'عدد الدوائر المسموح شراؤها في كل فتح للمتجر',onclick:()=>setCap(id,t)},t.cap?(t.bought+' / '+t.cap):'بلا حد')),
     h('td',{style:'font-weight:700;color:var(--green)'},t.balance),
     h('td',{},h('div',{class:'row',style:'gap:4px'},
       h('button',{style:'font-size:13px;padding:5px 8px',onclick:()=>adjustBalance(id,t)},'± رصيد'),
@@ -687,8 +694,9 @@ function tTeams(s){
       h('div',{class:'row'},n1,n2,tn,h('button',{class:'primary',onclick:add},'إضافة')),
       h('p',{class:'muted',style:'margin:8px 0 0'},'يأخذ كل فريق نقطة بداية ولونًا ورمزًا سريًا تلقائيًا. اضغط على اسم الطالب أو الفريق لتعديله.')),
     h('div',{class:'card'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{style:'margin:0'},'الفرق'),
-        h('button',{class:'noprint',onclick:()=>printCards(s)},'🖨 طباعة بطاقات الرموز')),
-      h('div',{style:'overflow-x:auto'},h('table',{},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'الفريق'),h('th',{},'الطلاب'),h('th',{},'الرمز'),h('th',{},'الدوائر'),h('th',{},'الرصيد'),h('th',{},''))),h('tbody',{},rows)))));
+        h('div',{class:'row noprint'},h('button',{onclick:setCapAll},'حد واحد لكل الفرق'),h('button',{onclick:()=>printCards(s)},'🖨 طباعة بطاقات الرموز'))),
+      h('p',{class:'muted',style:'margin:6px 0 0'},'«حد الشراء» = عدد الدوائر التي يشتريها الفريق (شراء دائرة أو قفزة) في كل فتح للمتجر، ويتجدد العداد مع كل فتح. اضغط عليه لتغييره.'),
+      h('div',{style:'overflow-x:auto'},h('table',{},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'الفريق'),h('th',{},'الطلاب'),h('th',{},'الرمز'),h('th',{},'الدوائر'),h('th',{title:'المشترى في هذه الجولة / الحد'},'حد الشراء'),h('th',{},'الرصيد'),h('th',{},''))),h('tbody',{},rows)))));
 }
 async function renameTeam(id,t){ const v=prompt('اسم الفريق',t.name); if(!v||!v.trim()) return; await DB.tx(s=>{ if(!s.teams[id]) return {ok:false}; s.teams[id].name=v.trim(); return {ok:true}; }); }
 async function renameMember(id,mid,old){ const v=prompt('اسم الطالب',old); if(!v||!v.trim()) return; await DB.tx(s=>{ const t=s.teams[id]; if(!t||!t.members[mid]) return {ok:false}; t.members[mid].name=v.trim(); return {ok:true}; }); }
@@ -696,6 +704,17 @@ async function adjustBalance(id,t){
   const v=prompt('كم تضيف لرصيد '+t.name+'؟ (اكتب رقمًا سالبًا للخصم، مثل -10)','');
   const n=parseInt(v,10); if(!v||isNaN(n)) return;
   await DB.tx(s=>{ const x=s.teams[id]; if(!x) return {ok:false}; x.balance+=n; x.earned+=n; addLog(s,(n>0?'➕ أضاف':'➖ خصم')+' المعلم '+Math.abs(n)+' فلس '+(n>0?'لـ':'من ')+x.name); return {ok:true}; });
+}
+async function setCap(id,t){
+  const v=prompt('كم دائرة يستطيع '+t.name+' شراءها في كل فتح للمتجر؟ (اكتب 0 لإلغاء الحد)', String(t.cap||0));
+  if(v===null) return; const n=parseInt(v,10); if(isNaN(n)||n<0){ toast('اكتب رقمًا صحيحًا',true); return; }
+  await DB.tx(s=>{ const x=s.teams[id]; if(!x) return {ok:false}; x.cap=n; return {ok:true}; });
+  toast(n?'حد '+t.name+': '+n+' دوائر في كل جولة':'أُلغي الحد لـ '+t.name);
+}
+async function setCapAll(){
+  const v=prompt('ضع نفس الحد لكل الفرق (0 = بلا حد)','3'); if(v===null) return;
+  const n=parseInt(v,10); if(isNaN(n)||n<0){ toast('اكتب رقمًا صحيحًا',true); return; }
+  await DB.tx(s=>{ for(const t of Object.values(s.teams)) t.cap=n; return {ok:true}; }); toast('تم تحديد الحد لكل الفرق');
 }
 async function regenCode(id){ if(!confirm('إنشاء رمز جديد لهذا الفريق؟ الرمز القديم سيتوقف.')) return; await DB.tx(s=>{ if(!s.teams[id]) return {ok:false}; s.teams[id].code=newCode(s); return {ok:true}; }); }
 async function delTeam(id,t){
@@ -797,6 +816,7 @@ function tBoard(s){
 function tStore(s){
   const open=s.settings.storeOpen;
   const toggle=async()=>{ tUI.dirty=false; await DB.tx(st=>{ st.settings.storeOpen=!st.settings.storeOpen;
+    if(st.settings.storeOpen) for(const t of Object.values(st.teams)) t.bought=0;
     if(!st.settings.storeOpen) for(const t of Object.values(st.teams)) delete t.frozen;
     addLog(st, st.settings.storeOpen?'🟢 فتح المعلم المتجر':'🔴 أغلق المعلم المتجر'); return {ok:true}; }); };
   const storeUrl=location.href.split('#')[0]+'#/store';
@@ -900,6 +920,9 @@ function tLog(s){
       h('div',{class:'card'},h('h2',{},'الفخاخ المزروعة (للمعلم فقط)'),traps.length?h('div',{},traps):h('div',{class:'muted'},'لا توجد فخاخ'))));
 }
 function tSettings(s){
+  const bonusInp=h('input',{type:'number',min:'0',value:s.settings.bonus,style:'width:90px'});
+  const saveBonus=async()=>{ const n=parseInt(bonusInp.value,10); if(isNaN(n)||n<0){ toast('اكتب رقمًا صحيحًا',true); return; }
+    await DB.tx(st=>{ st.settings.bonus=n; return {ok:true}; }); toast('المكافأة الآن '+n+' فلس'); };
   const pin=h('input',{type:'password',inputmode:'numeric',placeholder:'رمز جديد'});
   const savePin=async()=>{ const v=pin.value.trim(); if(v.length<4){ toast('الرمز 4 أرقام على الأقل',true); return; }
     await DB.tx(st=>{ st.settings.pin=v; return {ok:true}; }); sessionStorage.setItem('circles_t_'+GAME_ID,v); toast('تم تغيير رمز المعلم'); };
@@ -919,6 +942,7 @@ function tSettings(s){
   };
   return h('div',{style:'display:grid;gap:18px'},
     h('div',{class:'card'},h('h2',{},'رمز دخول المعلم'),h('div',{class:'row'},pin,h('button',{class:'primary',onclick:savePin},'حفظ'))),
+    h('div',{class:'card'},h('h2',{},'مكافأة 4 دوائر متتالية'),h('div',{class:'row'},bonusInp,'فلس',h('button',{class:'primary',onclick:saveBonus},'حفظ'))),
     h('div',{class:'card'},h('h2',{},'تصدير الدرجات'),h('p',{class:'muted'},'ملف CSV يفتح في Excel: كل طالب وكل يوم وبنود الدرجات.'),h('button',{onclick:exportCsv},'⬇ تنزيل الدرجات')),
     h('div',{class:'card'},h('h2',{},'وضع التخزين'),
       h('p',{},DB.mode==='firebase'?'✅ متصل بـ Firebase: كل الأجهزة ترى نفس البيانات مباشرة.':'⚠️ وضع التجربة: البيانات محفوظة في هذا المتصفح فقط.')),
@@ -957,7 +981,45 @@ document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender && 
 window.addEventListener('hashchange',()=>{ justNavigated=true; render(); window.scrollTo(0,0); });
 
 $('#school').textContent=SCHOOL+' · الدراسات الإسلامية - أولى متوسط';
-DB.on(()=>render());
+/* ================== الأصوات (نغمات قصيرة، ليست موسيقى) ================== */
+const Sound={
+  ctx:null, seen:null,
+  on(){ return localStorage.getItem('circles_sound')!=='off'; },
+  unlock(){ try{ if(!this.ctx) this.ctx=new (window.AudioContext||window.webkitAudioContext)(); if(this.ctx.state==='suspended') this.ctx.resume(); }catch(e){} },
+  tone(freq,start,dur,type='sine',vol=0.25){
+    const c=this.ctx, o=c.createOscillator(), g=c.createGain();
+    o.type=type; o.frequency.value=freq; o.connect(g); g.connect(c.destination);
+    const t=c.currentTime+start; g.gain.setValueAtTime(0.0001,t); g.gain.exponentialRampToValueAtTime(vol,t+0.02); g.gain.exponentialRampToValueAtTime(0.0001,t+dur);
+    o.start(t); o.stop(t+dur+0.05);
+  },
+  play(kind){
+    if(!this.on()) return; this.unlock(); if(!this.ctx) return;
+    if(kind==='bonus'){ this.tone(880,0,0.18,'triangle'); this.tone(1175,0.12,0.25,'triangle'); }   /* دينغ-دونغ صاعد */
+    else if(kind==='cap'){ this.tone(660,0,0.12,'square',0.12); this.tone(660,0.18,0.12,'square',0.12); this.tone(440,0.36,0.3,'square',0.12); } /* تنبيه: انتهت الدوائر */
+  },
+  check(s){
+    const keys=Object.keys(s.log);
+    if(!this.seen){ this.seen=new Set(keys); return; }
+    const r=route(); const me = r==='store' ? myTeam(s) : null;
+    const fresh=keys.filter(k=>!this.seen.has(k)).map(k=>s.log[k]).sort((a,b)=>a.t-b.t);
+    keys.forEach(k=>this.seen.add(k));
+    const kinds=new Set();
+    for(const l of fresh){
+      if(l.ev!=='bonus' && l.ev!=='cap') continue;
+      if(r==='board' || (r==='store' && me && l.tid===me)) kinds.add(l.ev);
+    }
+    if(kinds.has('bonus')) this.play('bonus');
+    if(kinds.has('cap')) setTimeout(()=>this.play('cap'), kinds.has('bonus')?700:0);
+  }
+};
+document.addEventListener('pointerdown',()=>Sound.unlock(),{once:false,passive:true});
+function soundBtn(){
+  const b=h('button',{style:'font-size:13px;padding:4px 10px',onclick:()=>{
+    const off=Sound.on(); localStorage.setItem('circles_sound',off?'off':'on'); Sound.unlock();
+    if(!off) Sound.play('bonus'); justNavigated=true; render(); }},Sound.on()?'🔊 الصوت يعمل':'🔇 الصوت مطفأ');
+  return b;
+}
+DB.on(s=>{ Sound.check(s); render(); });
 DB.init();
 if(DB.mode==='local') $('#modebar').append(h('div',{class:'modebar'},'وضع التجربة: البيانات على هذا الجهاز فقط.'));
 render();
