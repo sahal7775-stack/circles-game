@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>لعبة الدوائر | مراجعة الدراسات الإسلامية</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script>
+/* ================== الإعدادات ==================
+   ضع هنا إعدادات Firebase (من Project settings > Your apps > Web app)
+   اتركها null لتشغيل اللعبة في "وضع التجربة" على هذا الجهاز فقط. */
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyButInv3BtcmWaZnekiWGZF6fqJYzucwSk",
+  authDomain: "circles-game-cd78e.firebaseapp.com",
+  databaseURL: "https://circles-game-cd78e-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId: "circles-game-cd78e",
+  storageBucket: "circles-game-cd78e.firebasestorage.app",
+  messagingSenderId: "988644562310",
+  appId: "1:988644562310:web:d5fce61d9a39c79f664807"
+};
+/* مثال:
+const FIREBASE_CONFIG = {
+  apiKey: "....",
+  authDomain: "xxxx.firebaseapp.com",
+  databaseURL: "https://xxxx-default-rtdb.firebaseio.com",
+  projectId: "xxxx",
+  appId: "...."
+};
+*/
+const GAME_ID = "mbali-1st-int";   // غيّره إذا أردت لعبة مستقلة لفصل آخر
+const SCHOOL = "مدرسة محمد بن علي بن أبي طالب المتوسطة";
+</script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<style>
+:root{
+  --bg:#F6F3EC; --card:#FFFFFF; --ink:#1F2A24; --muted:#6B7570; --line:#E3DED2;
+  --green:#0F6E56; --green-soft:#E1F5EE; --gold:#B7791F; --gold-soft:#FDF3E1;
+  --red:#B42318; --red-soft:#FDECEA; --radius:14px;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Tajawal",system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:16px;line-height:1.6}
+button{font-family:inherit;font-size:15px;cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 14px}
+button:hover{border-color:#bdb6a6}
+button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+button.primary:hover{background:#0b5a46}
+button.danger{color:var(--red);border-color:#f0c3be}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select{font-family:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+header.top{background:var(--green);color:#fff;padding:12px 20px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header.top h1{font-size:20px;margin:0;font-weight:800}
+header.top .sub{font-size:13px;opacity:.85}
+header.top nav{margin-inline-start:auto;display:flex;gap:6px}
+header.top nav a{color:#fff;text-decoration:none;font-size:14px;padding:6px 12px;border-radius:8px;background:rgba(255,255,255,.12)}
+header.top nav a.on{background:#fff;color:var(--green)}
+main{max-width:1200px;margin:0 auto;padding:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:16px 18px}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:18px;align-items:start}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:13px;padding:3px 10px;border-radius:99px;background:var(--green-soft);color:var(--green);font-weight:500}
+.pill.closed{background:var(--red-soft);color:var(--red)}
+.pill.gold{background:var(--gold-soft);color:var(--gold)}
+.muted{color:var(--muted);font-size:14px}
+h2{font-size:18px;margin:0 0 10px}
+h3{font-size:16px;margin:0 0 8px}
+
+/* اللوحة */
+.board{display:grid;grid-template-columns:repeat(10,1fr);gap:6px;background:#EDE8DC;padding:10px;border-radius:16px;width:100%;max-width:640px;margin:0 auto}
+.board.big{max-width:min(86vh,760px)}
+.cell{position:relative;aspect-ratio:1;width:100%;min-width:0;border-radius:50%;border:2px solid #CFC8B8;background:#FBFAF6;padding:0;display:flex;align-items:center;justify-content:center;font-size:11px;color:#fff;font-weight:700;transition:transform .12s}
+.cell.owned{border-color:rgba(0,0,0,.18)}
+.cell.start::after{content:"★";font-size:clamp(10px,1.6vw,18px);color:#fff}
+.cell.shield{box-shadow:0 0 0 3px #fff,0 0 0 6px #F2B705}
+.cell.mytrap{background:repeating-linear-gradient(45deg,#FDF3E1,#FDF3E1 4px,#F4D9A6 4px,#F4D9A6 8px);border:2px dashed var(--gold)}
+.cell.mytrap::after{content:"⚠";color:var(--gold);font-size:clamp(10px,1.5vw,16px)}
+.cell.target{outline:3px solid #2E86DE;outline-offset:1px;cursor:pointer}
+.cell.target:hover{transform:scale(1.12)}
+.cell.flash{animation:fl 1s ease 2}
+@keyframes fl{50%{transform:scale(1.25)}}
+.legend{display:flex;flex-direction:column;gap:6px}
+.trow{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line)}
+.trow:last-child{border-bottom:0}
+.dot{width:16px;height:16px;border-radius:50%;flex:none}
+.trow .nm{flex:1;min-width:0}
+.trow .nm small{display:block;color:var(--muted);font-size:12px;line-height:1.3}
+.num{font-weight:700;min-width:44px;text-align:center}
+.loglist{max-height:260px;overflow:auto;font-size:14px}
+.loglist div{padding:5px 0;border-bottom:1px dashed var(--line)}
+.loglist time{color:var(--muted);font-size:12px;margin-inline-start:6px}
+
+/* المتجر */
+.tools{display:grid;gap:8px}
+.tool{display:flex;align-items:center;gap:10px;text-align:start;padding:10px 12px;border-radius:12px;width:100%}
+.tool .ic{font-size:22px;width:30px;text-align:center}
+.tool .tx{flex:1}
+.tool .tx small{display:block;color:var(--muted);font-size:12.5px;line-height:1.35}
+.tool .pr{font-weight:800;color:var(--green);white-space:nowrap}
+.tool.sel{border:2px solid var(--green);background:var(--green-soft)}
+.balance{font-size:34px;font-weight:800;color:var(--green);line-height:1.1}
+.banner{padding:10px 14px;border-radius:12px;margin-bottom:12px;font-weight:500}
+.banner.closed{background:var(--red-soft);color:var(--red)}
+.banner.open{background:var(--green-soft);color:var(--green)}
+
+/* المعلم */
+.tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+.tabs button.on{background:var(--green);color:#fff;border-color:var(--green)}
+table{width:100%;border-collapse:collapse;font-size:14.5px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:start;vertical-align:middle}
+th{font-size:13px;color:var(--muted);font-weight:500}
+.chk{padding:5px 8px;font-size:13px;border-radius:8px;min-width:64px}
+.chk.on{background:var(--green);color:#fff;border-color:var(--green)}
+.code{font-family:ui-monospace,monospace;font-size:17px;letter-spacing:3px;font-weight:700;background:var(--gold-soft);padding:2px 8px;border-radius:6px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1F2A24;color:#fff;padding:12px 20px;border-radius:12px;font-size:15px;z-index:50;max-width:90vw;text-align:center;box-shadow:0 6px 24px rgba(0,0,0,.25)}
+.toast.bad{background:var(--red)}
+.home{max-width:760px;margin:40px auto;text-align:center}
+.home .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:24px}
+.home a{display:block;text-decoration:none;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:16px;padding:26px 16px;font-size:18px;font-weight:700}
+.home a span{display:block;font-size:40px;margin-bottom:6px}
+.home a small{display:block;font-weight:400;color:var(--muted);font-size:13px;margin-top:4px}
+.modebar{background:var(--gold-soft);color:var(--gold);text-align:center;font-size:13px;padding:6px}
+.login{max-width:380px;margin:40px auto;text-align:center}
+.login input{font-size:30px;text-align:center;letter-spacing:10px;width:100%;margin:14px 0}
+.print-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px}
+.print-cards .pc{border:2px dashed var(--line);border-radius:12px;padding:12px;text-align:center}
+@media print{header.top,.tabs,.noprint,.modebar{display:none!important}body{background:#fff}.card{border:0}}
+</style>
+</head>
+<body>
+<div id="modebar"></div>
+<header class="top">
+  <div>
+    <h1>لعبة الدوائر</h1>
+    <div class="sub" id="school"></div>
+  </div>
+  <nav>
+    <a href="#/board" data-r="board">اللوحة</a>
+    <a href="#/store" data-r="store">المتجر</a>
+    <a href="#/teacher" data-r="teacher">المعلم</a>
+  </nav>
+</header>
+<main id="app"></main>
+
+<script>
+/* ================== ثوابت اللعبة ================== */
+const N = 10;
+const COLORS = ['#2E86DE','#E4572E','#17A398','#8E6CEF','#E0A100','#D6408B','#4E9F3D','#5D6D7E','#00A8CC','#A0522D','#C0392B','#2C3E91','#7FB800'];
+const STARTS = [0,9,90,99,4,95,40,49,22,27,72,77,55];
+const MAX_TEAMS = STARTS.length;
+const BONUS = 5;
+const ITEMS = [
+  {k:'f', label:'مطوية', v:10},
+  {k:'h', label:'الحضور', v:5},
+  {k:'e', label:'حضور مبكر', v:10},
+  {k:'d', label:'الانضباط', v:15},
+  {k:'t', label:'الثوب', v:5},
+  {k:'m', label:'المشاركة', v:15},
+];
+const TOOLS = [
+  {k:'circle',   ic:'⚪', name:'شراء دائرة',  def:5,  desc:'دائرة فارغة ملاصقة لدوائرك'},
+  {k:'trap',     ic:'⚠️', name:'زرع فخ',      def:20, desc:'في دائرة فارغة، لا يراه إلا فريقك. من يشتريها يخسر فلوسه وتصير الدائرة لك'},
+  {k:'shield',   ic:'🛡️', name:'درع',         def:40, desc:'على دائرة من دوائرك، يصد هجومًا أو استيلاءً واحدًا ثم ينكسر'},
+  {k:'attack',   ic:'💥', name:'هجوم',        def:20, desc:'يزيل دائرة خصم ملاصقة لدوائرك (عدا نقطة البداية)'},
+  {k:'takeover', ic:'🚩', name:'استيلاء',     def:60, desc:'يحوّل دائرة خصم ملاصقة لدوائرك إلى فريقك (عدا نقطة البداية)'},
+];
+const DEFAULT_PRICES = Object.fromEntries(TOOLS.map(t=>[t.k,t.def]));
+
+/* ================== أدوات مساعدة ================== */
+const $ = (s,el=document)=>el.querySelector(s);
+const h = (tag, attrs={}, ...kids)=>{
+  const e=document.createElement(tag);
+  for(const [k,v] of Object.entries(attrs||{})){
+    if(v===undefined||v===null||v===false) continue;
+    if(k==='class') e.className=v;
+    else if(k==='style') e.style.cssText=v;
+    else if(k.startsWith('on')) e.addEventListener(k.slice(2),v);
+    else e.setAttribute(k,v===true?'':v);
+  }
+  for(const c of kids.flat()){ if(c===null||c===undefined||c===false) continue; e.append(c instanceof Node?c:document.createTextNode(String(c))); }
+  return e;
+};
+const ck = i=>'c'+i;
+const rc = i=>[Math.floor(i/N), i%N];
+function neighbors(i){
+  const [r,c]=rc(i), out=[];
+  for(let dr=-1;dr<=1;dr++)for(let dc=-1;dc<=1;dc++){
+    if(!dr&&!dc) continue; const R=r+dr,C=c+dc;
+    if(R>=0&&R<N&&C>=0&&C<N) out.push(R*N+C);
+  }
+  return out;
+}
+function today(){ const d=new Date(); const z=n=>String(n).padStart(2,'0'); return d.getFullYear()+'-'+z(d.getMonth()+1)+'-'+z(d.getDate()); }
+function uid(p){ return p+Date.now().toString(36)+Math.random().toString(36).slice(2,6); }
+let toastT;
+function toast(msg,bad){ document.querySelectorAll('.toast').forEach(t=>t.remove()); const t=h('div',{class:'toast'+(bad?' bad':'')},msg); document.body.append(t); clearTimeout(toastT); toastT=setTimeout(()=>t.remove(),3500); }
+function fmtTime(ts){ const d=new Date(ts); return d.toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit'}); }
+
+/* ================== الحالة ================== */
+function defaultState(){
+  return {settings:{storeOpen:false,pin:'1234',prices:{...DEFAULT_PRICES}},teams:{},cells:{},traps:{},bonuses:{},scores:{},log:{}};
+}
+function normalize(s){
+  s = s ? JSON.parse(JSON.stringify(s)) : defaultState();
+  const d=defaultState();
+  s.settings = Object.assign({}, d.settings, s.settings||{});
+  s.settings.prices = Object.assign({}, DEFAULT_PRICES, s.settings.prices||{});
+  for(const k of ['teams','cells','traps','bonuses','scores','log']) s[k]=s[k]||{};
+  for(const t of Object.values(s.teams)){ t.members=t.members||{}; t.balance=t.balance||0; t.earned=t.earned||0; t.bonus=t.bonus||0; }
+  return s;
+}
+function addLog(s,text){
+  s.log[uid('l')] = {t:Date.now(), x:text};
+  const keys=Object.keys(s.log).sort((a,b)=>s.log[a].t-s.log[b].t);
+  while(keys.length>80) delete s.log[keys.shift()];
+}
+function teamCells(s,tid){ return Object.entries(s.cells).filter(([,c])=>c.o===tid).map(([k])=>+k.slice(1)); }
+function isStart(s,i){ return Object.values(s.teams).some(t=>t.start===i); }
+function adjToTeam(s,tid,i){ return neighbors(i).some(n=>s.cells[ck(n)]&&s.cells[ck(n)].o===tid); }
+
+/* هل يمكن للفريق استعمال الأداة على الدائرة i؟ يرجع نص الخطأ أو '' */
+function check(s,tid,tool,i){
+  const t=s.teams[tid]; if(!t) return 'الفريق غير موجود';
+  if(!s.settings.storeOpen) return 'المتجر مغلق الآن';
+  const price=s.settings.prices[tool]; if(t.balance<price) return 'رصيدك لا يكفي ('+price+' فلس)';
+  const cell=s.cells[ck(i)];
+  if(tool==='circle'){
+    if(cell) return 'الدائرة مملوكة';
+    if(!adjToTeam(s,tid,i)) return 'يجب أن تكون الدائرة ملاصقة لدوائرك';
+    if(s.traps[ck(i)]===tid) return 'فيها فخ لك';
+    return '';
+  }
+  if(tool==='trap'){
+    if(cell) return 'الفخ يوضع في دائرة فارغة فقط';
+    if(s.traps[ck(i)]) return s.traps[ck(i)]===tid?'فيها فخ لك أصلًا':'لا يمكن وضع فخ هنا';
+    return '';
+  }
+  if(tool==='shield'){
+    if(!cell||cell.o!==tid) return 'الدرع يوضع على دائرة من دوائرك';
+    if(cell.s) return 'عليها درع أصلًا';
+    return '';
+  }
+  if(tool==='attack'||tool==='takeover'){
+    if(!cell||cell.o===tid) return 'اختر دائرة لفريق آخر';
+    if(isStart(s,i)) return 'لا يمكن مهاجمة نقطة البداية';
+    if(!adjToTeam(s,tid,i)) return 'يجب أن تكون دائرة الخصم ملاصقة لدوائرك';
+    return '';
+  }
+  return 'أداة غير معروفة';
+}
+
+/* تنفيذ الشراء داخل المعاملة */
+function applyTool(s,tid,tool,i){
+  const err=check(s,tid,tool,i); if(err) return {ok:false,msg:err};
+  const t=s.teams[tid], price=s.settings.prices[tool], key=ck(i);
+  t.balance-=price;
+  let msg='';
+  if(tool==='circle'){
+    const trapOwner=s.traps[key];
+    if(trapOwner && trapOwner!==tid && s.teams[trapOwner]){
+      delete s.traps[key]; s.cells[key]={o:trapOwner};
+      addLog(s,'💣 وقع '+t.name+' في فخ '+s.teams[trapOwner].name+' وصارت الدائرة لهم');
+      msg='وقعتم في فخ! ذهبت الدائرة للفريق الآخر';
+      checkBonuses(s); return {ok:true,msg,bad:true};
+    }
+    delete s.traps[key]; s.cells[key]={o:tid};
+    addLog(s,'⚪ اشترى '+t.name+' دائرة جديدة'); msg='تم شراء الدائرة';
+  } else if(tool==='trap'){
+    s.traps[key]=tid; addLog(s,'🤫 زرع أحد الفرق فخًا في مكان ما'); msg='تم زرع الفخ، لا يراه غيركم';
+  } else if(tool==='shield'){
+    s.cells[key].s=1; addLog(s,'🛡️ وضع '+t.name+' درعًا على إحدى دوائره'); msg='تم تركيب الدرع';
+  } else {
+    const victim=s.teams[s.cells[key].o]; const vName=victim?victim.name:'فريق';
+    if(s.cells[key].s){
+      delete s.cells[key].s;
+      addLog(s,'🛡️ صدّ درع '+vName+' '+(tool==='attack'?'هجوم ':'محاولة استيلاء ')+t.name);
+      msg='الدائرة كان عليها درع! انكسر الدرع وبقيت الدائرة لهم';
+      return {ok:true,msg,bad:true};
+    }
+    if(tool==='attack'){ delete s.cells[key]; addLog(s,'💥 هاجم '+t.name+' دائرة من دوائر '+vName); msg='تمت إزالة دائرة الخصم'; }
+    else { s.cells[key]={o:tid}; addLog(s,'🚩 استولى '+t.name+' على دائرة من '+vName); msg='تم الاستيلاء على الدائرة'; }
+  }
+  checkBonuses(s);
+  return {ok:true,msg};
+}
+
+/* مكافأة 4 متتالية: لا تتداخل المجموعات (8 متتالية = مكافأتان) */
+function checkBonuses(s){
+  const dirs=[[0,1],[1,0],[1,1],[1,-1]];
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++){
+    dirs.forEach(([dr,dc],di)=>{
+      const er=r+3*dr, ec=c+3*dc; if(er<0||er>=N||ec<0||ec>=N) return;
+      const first=s.cells[ck(r*N+c)]; if(!first) return; const tid=first.o;
+      for(let k=1;k<4;k++){ const x=s.cells[ck((r+k*dr)*N+(c+k*dc))]; if(!x||x.o!==tid) return; }
+      if(!s.teams[tid]) return;
+      const keys=[0,1,2,3].map(k=>tid+'_'+di+'_'+((r+k*dr)*N+(c+k*dc)));
+      if(keys.some(k=>s.bonuses[k])) return;   // كل دائرة تُحتسب في مكافأة واحدة فقط لكل اتجاه
+      keys.forEach(k=>s.bonuses[k]=1);
+      s.teams[tid].balance+=BONUS; s.teams[tid].bonus+=BONUS;
+      addLog(s,'⭐ '+s.teams[tid].name+' أكمل 4 دوائر متتالية: +'+BONUS);
+    });
+  }
+}
+
+/* ================== التخزين (Firebase أو محلي) ================== */
+const DB = {
+  mode:'local', state:normalize(null), listeners:[],
+  init(){
+    if(FIREBASE_CONFIG && window.firebase){
+      try{
+        firebase.initializeApp(FIREBASE_CONFIG);
+        this.ref = firebase.database().ref('circlesGame/'+GAME_ID);
+        this.mode='firebase';
+        this.ref.on('value', snap=>{ this.state=normalize(snap.val()); this.emit(); },
+          err=>{ toast('تعذر الاتصال بقاعدة البيانات: '+err.message,true); });
+        return;
+      }catch(e){ console.error(e); toast('إعدادات Firebase غير صحيحة، سيعمل وضع التجربة',true); }
+    }
+    this.mode='local'; this.key='circlesGame_'+GAME_ID;
+    this.state=normalize(JSON.parse(localStorage.getItem(this.key)||'null'));
+    window.addEventListener('storage',e=>{ if(e.key===this.key){ this.state=normalize(JSON.parse(e.newValue||'null')); this.emit(); }});
+    setTimeout(()=>this.emit(),0);
+  },
+  on(fn){ this.listeners.push(fn); },
+  emit(){ this.listeners.forEach(f=>f(this.state)); },
+  /* fn يعدّل الحالة ويرجع نتيجة؛ إذا رجعت {ok:false} لا يُحفظ شيء */
+  async tx(fn){
+    if(this.mode==='firebase'){
+      let result;
+      const r = await this.ref.transaction(cur=>{
+        const s=normalize(cur); result=fn(s);
+        if(result && result.ok===false) return; // إلغاء
+        return s;
+      });
+      return result || {ok:r.committed};
+    } else {
+      const s=normalize(JSON.parse(localStorage.getItem(this.key)||'null'));
+      const result=fn(s);
+      if(!(result && result.ok===false)){ localStorage.setItem(this.key,JSON.stringify(s)); this.state=s; this.emit(); }
+      return result||{ok:true};
+    }
+  }
+};
+
+/* ================== رسم اللوحة ================== */
+function boardEl(s,{viewer=null,targets=null,onPick=null,big=false,flash=null}={}){
+  const b=h('div',{class:'board'+(big?' big':'')});
+  const startMap={}; for(const [id,t] of Object.entries(s.teams)) startMap[t.start]=id;
+  for(let i=0;i<N*N;i++){
+    const c=s.cells[ck(i)];
+    const cls=['cell'];
+    let style='';
+    if(c && s.teams[c.o]){ cls.push('owned'); style='background:'+s.teams[c.o].color; if(c.s) cls.push('shield'); if(startMap[i]===c.o) cls.push('start'); }
+    else if(viewer && s.traps[ck(i)]===viewer) cls.push('mytrap');
+    if(targets && targets.has(i)) cls.push('target');
+    if(flash===i) cls.push('flash');
+    const [r,cc]=rc(i);
+    b.append(h('button',{class:cls.join(' '),style,title:'صف '+(r+1)+' - عمود '+(cc+1),'aria-label':'دائرة '+(i+1),
+      onclick: onPick?()=>onPick(i):null, tabindex: onPick?null:'-1'}));
+  }
+  return b;
+}
+function teamStats(s){
+  return Object.entries(s.teams).map(([id,t])=>({id,...t,cells:teamCells(s,id).length}))
+    .sort((a,b)=> (b.cells-a.cells) || (b.earned+b.bonus)-(a.earned+a.bonus));
+}
+function memberNames(t){ return Object.values(t.members||{}).map(m=>m.name).join(' و '); }
+function logEl(s,limit=25){
+  const items=Object.values(s.log).sort((a,b)=>b.t-a.t).slice(0,limit);
+  const box=h('div',{class:'loglist'});
+  if(!items.length) box.append(h('div',{class:'muted'},'لا توجد أحداث بعد'));
+  items.forEach(l=>box.append(h('div',{},h('span',{style:'unicode-bidi:isolate'},l.x),' ',h('time',{style:'unicode-bidi:isolate'},fmtTime(l.t)))));
+  return box;
+}
+
+/* ================== صفحة اللوحة (للعرض) ================== */
+function viewBoard(s){
+  const stats=teamStats(s);
+  const leg=h('div',{class:'legend'});
+  if(!stats.length) leg.append(h('div',{class:'muted'},'لم تُضف فرق بعد. أضفها من صفحة المعلم.'));
+  stats.forEach((t,ix)=>leg.append(h('div',{class:'trow'},
+    h('span',{class:'num',style:'min-width:22px;color:var(--muted)'},ix+1),
+    h('span',{class:'dot',style:'background:'+t.color}),
+    h('span',{class:'nm'},t.name,h('small',{},memberNames(t))),
+    h('span',{class:'num',title:'عدد الدوائر'},'⚪ '+t.cells),
+    h('span',{class:'num',title:'الرصيد',style:'color:var(--green)'},t.balance)
+  )));
+  return h('div',{class:'grid2'},
+    h('div',{class:'card'}, h('div',{class:'row',style:'justify-content:space-between;margin-bottom:10px'},
+        h('h2',{style:'margin:0'},'لوحة الدوائر'),
+        s.settings.storeOpen?h('span',{class:'pill'},'🟢 المتجر مفتوح'):h('span',{class:'pill closed'},'🔴 المتجر مغلق')),
+      boardEl(s,{big:true}),
+      h('p',{class:'muted',style:'text-align:center;margin:10px 0 0'},'★ نقطة البداية · الحلقة الصفراء = درع · 4 دوائر متتالية (أفقي/عمودي/مائل) = +5')),
+    h('div',{style:'display:grid;gap:18px'},
+      h('div',{class:'card'},h('h2',{},'الترتيب'),h('div',{class:'muted',style:'margin-bottom:4px'},'⚪ الدوائر · الرقم الأخضر = الرصيد بالفلس'),leg),
+      h('div',{class:'card'},h('h2',{},'آخر الأحداث'),logEl(s,15)))
+  );
+}
+
+/* ================== صفحة المتجر (للطلاب) ================== */
+const storeUI={tool:'circle',flash:null,busy:false};
+function myTeam(s){
+  const saved=JSON.parse(localStorage.getItem('circles_me_'+GAME_ID)||'null');
+  if(!saved) return null;
+  const t=s.teams[saved.id];
+  if(!t||t.code!==saved.code) return null;
+  return saved.id;
+}
+function viewStore(s){
+  const tid=myTeam(s);
+  if(!tid){
+    const inp=h('input',{inputmode:'numeric',maxlength:'4',placeholder:'••••',autocomplete:'off'});
+    const err=h('div',{style:'color:var(--red);min-height:22px;font-size:14px'});
+    const go=()=>{
+      const code=inp.value.trim();
+      const found=Object.entries(DB.state.teams).find(([,t])=>t.code===code);
+      if(!found){ err.textContent='الرمز غير صحيح، تأكد منه مع المعلم'; return; }
+      localStorage.setItem('circles_me_'+GAME_ID,JSON.stringify({id:found[0],code}));
+      render();
+    };
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter') go(); });
+    inp.addEventListener('input',()=>err.textContent='');
+    setTimeout(()=>inp.focus(),50);
+    return h('div',{class:'card login'},h('div',{style:'font-size:44px'},'🛒'),h('h2',{},'دخول متجر الفريق'),
+      h('div',{class:'muted'},'اكتب الرمز السري لفريقك (4 أرقام)'),inp,err,h('button',{class:'primary',style:'width:100%;padding:12px',onclick:go},'دخول'));
+  }
+  const t=s.teams[tid], open=s.settings.storeOpen, P=s.settings.prices;
+  const targets=new Set();
+  if(open) for(let i=0;i<N*N;i++) if(!check(s,tid,storeUI.tool,i)) targets.add(i);
+  const pick=async i=>{
+    if(storeUI.busy) return;
+    const tool=TOOLS.find(x=>x.k===storeUI.tool);
+    const e=check(DB.state,tid,storeUI.tool,i); if(e){ toast(e,true); return; }
+    if(!confirm(tool.name+' بـ '+P[storeUI.tool]+' فلس؟')) return;
+    storeUI.busy=true;
+    try{
+      const r=await DB.tx(st=>applyTool(st,tid,storeUI.tool,i));
+      if(r && r.msg) toast(r.msg, !r.ok||r.bad);
+      storeUI.flash=i; render(); setTimeout(()=>{storeUI.flash=null;},2200);
+    }catch(ex){ toast('حدث خطأ، حاول مرة أخرى',true); console.error(ex); }
+    storeUI.busy=false;
+  };
+  const tools=h('div',{class:'tools'},TOOLS.map(x=>h('button',{class:'tool'+(storeUI.tool===x.k?' sel':''),disabled:!open,
+      onclick:()=>{storeUI.tool=x.k; render();}},
+    h('span',{class:'ic'},x.ic),h('span',{class:'tx'},x.name,h('small',{},x.desc)),h('span',{class:'pr'},P[x.k]+' فلس'))));
+  const myCells=teamCells(s,tid).length, myTraps=Object.values(s.traps).filter(v=>v===tid).length;
+  return h('div',{},
+    h('div',{class:'banner '+(open?'open':'closed')},open?'🟢 المتجر مفتوح الآن: اختر أداة ثم اضغط على دائرة محددة باللون الأزرق':'🔴 المتجر مغلق الآن، ويُفتح في الوقت الذي يحدده المعلم'),
+    h('div',{class:'grid2'},
+      h('div',{class:'card'},
+        open && !targets.size ? h('p',{class:'muted',style:'text-align:center;margin-top:0'},'لا توجد دوائر متاحة لهذه الأداة الآن'+(t.balance<P[storeUI.tool]?' (الرصيد لا يكفي)':'')) : null,
+        boardEl(s,{viewer:tid,targets:open?targets:null,onPick:open?pick:null,flash:storeUI.flash}),
+        h('p',{class:'muted',style:'text-align:center;margin:10px 0 0'},'⚠ فخاخكم تظهر لكم فقط · ★ نقطة البداية')),
+      h('div',{style:'display:grid;gap:14px'},
+        h('div',{class:'card'},
+          h('div',{class:'row',style:'gap:10px'},h('span',{class:'dot',style:'width:26px;height:26px;background:'+t.color}),h('div',{style:'flex:1'},h('h2',{style:'margin:0'},t.name),h('div',{class:'muted'},memberNames(t)))),
+          h('div',{style:'margin-top:12px'},h('div',{class:'muted'},'الرصيد'),h('div',{class:'balance'},t.balance+' فلس')),
+          h('div',{class:'row',style:'margin-top:8px'},h('span',{class:'pill'},'⚪ '+myCells+' دائرة'),h('span',{class:'pill gold'},'⚠ '+myTraps+' فخ'),h('span',{class:'pill gold'},'⭐ مكافآت '+t.bonus)),
+          h('button',{class:'noprint',style:'margin-top:12px;font-size:13px',onclick:()=>{localStorage.removeItem('circles_me_'+GAME_ID);render();}},'تسجيل خروج')),
+        h('div',{class:'card'},h('h3',{},'الأدوات'),tools),
+        h('div',{class:'card'},h('h3',{},'آخر الأحداث'),logEl(s,8))))
+  );
+}
+
+/* ================== صفحة المعلم ================== */
+const tUI={tab:'scores',date:today()};
+function teacherOk(s){ return sessionStorage.getItem('circles_t_'+GAME_ID)===s.settings.pin; }
+function viewTeacher(s){
+  if(!teacherOk(s)){
+    const inp=h('input',{type:'password',inputmode:'numeric',placeholder:'••••'});
+    const err=h('div',{style:'color:var(--red);min-height:22px;font-size:14px'});
+    const go=()=>{ if(inp.value===DB.state.settings.pin){ sessionStorage.setItem('circles_t_'+GAME_ID,inp.value); render(); } else err.textContent='رمز المعلم غير صحيح'; };
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter') go(); });
+    setTimeout(()=>inp.focus(),50);
+    return h('div',{class:'card login'},h('div',{style:'font-size:44px'},'🔐'),h('h2',{},'صفحة المعلم'),
+      h('div',{class:'muted'},'الرمز الافتراضي 1234، غيّره من تبويب الإعدادات'),inp,err,h('button',{class:'primary',style:'width:100%;padding:12px',onclick:go},'دخول'));
+  }
+  const tabs=[['scores','تسجيل الدرجات'],['teams','الفرق والرموز'],['store','المتجر'],['log','السجل'],['settings','الإعدادات']];
+  const body = {scores:tScores,teams:tTeams,store:tStore,log:tLog,settings:tSettings}[tUI.tab](s);
+  return h('div',{},
+    h('div',{class:'tabs noprint'},tabs.map(([k,l])=>h('button',{class:tUI.tab===k?'on':'',onclick:()=>{tUI.tab=k;render();}},l)),
+      h('span',{style:'margin-inline-start:auto'}, s.settings.storeOpen?h('span',{class:'pill'},'🟢 المتجر مفتوح'):h('span',{class:'pill closed'},'🔴 المتجر مغلق'))),
+    body);
+}
+
+function tScores(s){
+  const date=tUI.date, day=s.scores[date]||{};
+  const dateInp=h('input',{type:'date',value:date,onchange:e=>{tUI.date=e.target.value||today();render();}});
+  const rows=[];
+  const teams=Object.entries(s.teams).sort((a,b)=>a[1].start-b[1].start);
+  if(!teams.length) return h('div',{class:'card'},h('p',{},'أضف الفرق أولًا من تبويب «الفرق والرموز».'));
+  teams.forEach(([tid,t])=>{
+    Object.entries(t.members).forEach(([mid,m],mi)=>{
+      const rec=day[mid]||{};
+      const total=ITEMS.reduce((a,it)=>a+(rec[it.k]?it.v:0),0);
+      rows.push(h('tr',{},
+        h('td',{},mi===0?h('span',{class:'row',style:'gap:6px'},h('span',{class:'dot',style:'background:'+t.color}),t.name):''),
+        h('td',{style:'font-weight:500'},m.name),
+        ...ITEMS.map(it=>h('td',{},h('button',{class:'chk'+(rec[it.k]?' on':''),onclick:()=>toggleScore(tid,mid,it.k)},(rec[it.k]?'✓ ':'')+it.v))),
+        h('td',{style:'font-weight:800;color:var(--green)'},total)
+      ));
+    });
+  });
+  const dayTotal=Object.values(day).reduce((a,rec)=>a+ITEMS.reduce((x,it)=>x+(rec[it.k]?it.v:0),0),0);
+  return h('div',{class:'card'},
+    h('div',{class:'row',style:'justify-content:space-between;margin-bottom:10px'},
+      h('div',{},h('h2',{style:'margin:0'},'تسجيل الدرجات'),h('div',{class:'muted'},'كل ضغطة تُحفظ فورًا وتُضاف لرصيد الفريق. اضغط مرة ثانية للإلغاء.')),
+      h('div',{class:'row'},h('label',{class:'muted'},'اليوم'),dateInp)),
+    h('div',{style:'overflow-x:auto'},h('table',{},
+      h('thead',{},h('tr',{},h('th',{},'الفريق'),h('th',{},'الطالب'),...ITEMS.map(it=>h('th',{},it.label)),h('th',{},'المجموع'))),
+      h('tbody',{},rows))),
+    h('p',{class:'muted',style:'margin:10px 0 0'},'مجموع درجات هذا اليوم: '+dayTotal+' · المشاركة تُحتسب مرة واحدة لكل طالب في اليوم'));
+}
+async function toggleScore(tid,mid,k){
+  const date=tUI.date, it=ITEMS.find(x=>x.k===k);
+  await DB.tx(s=>{
+    const t=s.teams[tid]; if(!t||!t.members[mid]) return {ok:false};
+    s.scores[date]=s.scores[date]||{}; const rec=s.scores[date][mid]=s.scores[date][mid]||{};
+    if(rec[k]){ delete rec[k]; t.balance-=it.v; t.earned-=it.v; }
+    else { rec[k]=1; t.balance+=it.v; t.earned+=it.v; }
+    if(!Object.keys(rec).length) delete s.scores[date][mid];
+    return {ok:true};
+  });
+}
+
+function newCode(s){
+  const used=new Set(Object.values(s.teams).map(t=>t.code));
+  let c; do{ c=String(Math.floor(1000+Math.random()*9000)); }while(used.has(c)); return c;
+}
+function tTeams(s){
+  const n1=h('input',{placeholder:'الطالب الأول'}), n2=h('input',{placeholder:'الطالب الثاني'}), tn=h('input',{placeholder:'اسم الفريق (اختياري)'});
+  const count=Object.keys(s.teams).length;
+  const add=async()=>{
+    const a=n1.value.trim(), b=n2.value.trim();
+    if(!a){ toast('اكتب اسم الطالب الأول على الأقل',true); return; }
+    const r=await DB.tx(st=>{
+      const ids=Object.keys(st.teams); if(ids.length>=MAX_TEAMS) return {ok:false,msg:'الحد الأقصى '+MAX_TEAMS+' فريقًا'};
+      const usedStarts=new Set(Object.values(st.teams).map(t=>t.start));
+      const usedColors=new Set(Object.values(st.teams).map(t=>t.color));
+      const start=STARTS.find(x=>!usedStarts.has(x) && !st.cells[ck(x)]);
+      if(start===undefined) return {ok:false,msg:'لا توجد نقطة بداية فارغة'};
+      const id=uid('t'); const members={}; members[uid('m')]={name:a}; if(b) members[uid('m')+'b']={name:b};
+      const name=tn.value.trim()||('فريق '+(ids.length+1));
+      st.teams[id]={name,members,code:newCode(st),color:COLORS.find(c=>!usedColors.has(c))||COLORS[0],start,balance:0,earned:0,bonus:0};
+      delete st.traps[ck(start)]; st.cells[ck(start)]={o:id};
+      addLog(st,'👋 انضم '+name+' إلى اللعبة');
+      return {ok:true};
+    });
+    if(r&&r.ok===false) toast(r.msg||'تعذر الإضافة',true); else { n1.value='';n2.value='';tn.value=''; n1.focus(); }
+  };
+  const rows=Object.entries(s.teams).sort((a,b)=>a[1].start-b[1].start).map(([id,t])=>h('tr',{},
+    h('td',{},h('span',{class:'dot',style:'display:inline-block;vertical-align:middle;background:'+t.color})),
+    h('td',{},h('button',{style:'border:0;padding:0;background:none;font-weight:500',title:'تعديل الاسم',onclick:()=>renameTeam(id,t)},t.name+' ✎')),
+    h('td',{},Object.entries(t.members).map(([mid,m],ix)=>h('span',{},ix?' و ':'',h('button',{style:'border:0;padding:0;background:none',title:'تعديل',onclick:()=>renameMember(id,mid,m.name)},m.name)))),
+    h('td',{},h('span',{class:'code'},t.code)),
+    h('td',{},teamCells(s,id).length),
+    h('td',{style:'font-weight:700;color:var(--green)'},t.balance),
+    h('td',{},h('div',{class:'row',style:'gap:4px'},
+      h('button',{style:'font-size:13px;padding:5px 8px',onclick:()=>adjustBalance(id,t)},'± رصيد'),
+      h('button',{style:'font-size:13px;padding:5px 8px',onclick:()=>regenCode(id)},'رمز جديد'),
+      h('button',{class:'danger',style:'font-size:13px;padding:5px 8px',onclick:()=>delTeam(id,t)},'حذف')))
+  ));
+  return h('div',{style:'display:grid;gap:18px'},
+    h('div',{class:'card noprint'},h('h2',{},'إضافة فريق ('+count+' من '+MAX_TEAMS+')'),
+      h('div',{class:'row'},n1,n2,tn,h('button',{class:'primary',onclick:add},'إضافة')),
+      h('p',{class:'muted',style:'margin:8px 0 0'},'يأخذ كل فريق نقطة بداية ولونًا ورمزًا سريًا تلقائيًا. اضغط على اسم الطالب أو الفريق لتعديله.')),
+    h('div',{class:'card'},h('div',{class:'row',style:'justify-content:space-between'},h('h2',{style:'margin:0'},'الفرق'),
+        h('button',{class:'noprint',onclick:()=>printCards(s)},'🖨 طباعة بطاقات الرموز')),
+      h('div',{style:'overflow-x:auto'},h('table',{},h('thead',{},h('tr',{},h('th',{},''),h('th',{},'الفريق'),h('th',{},'الطلاب'),h('th',{},'الرمز'),h('th',{},'الدوائر'),h('th',{},'الرصيد'),h('th',{},''))),h('tbody',{},rows)))));
+}
+async function renameTeam(id,t){ const v=prompt('اسم الفريق',t.name); if(!v||!v.trim()) return; await DB.tx(s=>{ if(!s.teams[id]) return {ok:false}; s.teams[id].name=v.trim(); return {ok:true}; }); }
+async function renameMember(id,mid,old){ const v=prompt('اسم الطالب',old); if(!v||!v.trim()) return; await DB.tx(s=>{ const t=s.teams[id]; if(!t||!t.members[mid]) return {ok:false}; t.members[mid].name=v.trim(); return {ok:true}; }); }
+async function adjustBalance(id,t){
+  const v=prompt('كم تضيف لرصيد '+t.name+'؟ (اكتب رقمًا سالبًا للخصم، مثل -10)','');
+  const n=parseInt(v,10); if(!v||isNaN(n)) return;
+  await DB.tx(s=>{ const x=s.teams[id]; if(!x) return {ok:false}; x.balance+=n; x.earned+=n; addLog(s,(n>0?'➕ أضاف':'➖ خصم')+' المعلم '+Math.abs(n)+' فلس '+(n>0?'لـ':'من ')+x.name); return {ok:true}; });
+}
+async function regenCode(id){ if(!confirm('إنشاء رمز جديد لهذا الفريق؟ الرمز القديم سيتوقف.')) return; await DB.tx(s=>{ if(!s.teams[id]) return {ok:false}; s.teams[id].code=newCode(s); return {ok:true}; }); }
+async function delTeam(id,t){
+  if(!confirm('حذف '+t.name+' مع كل دوائره وفخاخه؟ لا يمكن التراجع.')) return;
+  await DB.tx(s=>{ delete s.teams[id];
+    for(const k of Object.keys(s.cells)) if(s.cells[k].o===id) delete s.cells[k];
+    for(const k of Object.keys(s.traps)) if(s.traps[k]===id) delete s.traps[k];
+    for(const k of Object.keys(s.bonuses)) if(k.startsWith(id+'_')) delete s.bonuses[k];
+    addLog(s,'🗑 حُذف '+t.name); return {ok:true}; });
+}
+function printCards(s){
+  const url=location.href.split('#')[0]+'#/store';
+  const w=window.open('','_blank'); if(!w){ toast('اسمح بالنوافذ المنبثقة للطباعة',true); return; }
+  const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const cards=Object.values(s.teams).sort((a,b)=>a.start-b.start).map(t=>`<div class="pc"><div style="font-weight:800;font-size:18px;color:${t.color}">${esc(t.name)}</div><div>${esc(memberNames(t))}</div><div style="margin:8px 0;font-size:30px;letter-spacing:8px;font-weight:800">${esc(t.code)}</div><div style="font-size:11px;direction:ltr">${esc(url)}</div></div>`).join('');
+  w.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>بطاقات الرموز</title><style>body{font-family:Tajawal,Arial;padding:16px}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}.pc{border:2px dashed #999;border-radius:12px;padding:12px;text-align:center;break-inside:avoid}</style></head><body><h3>لعبة الدوائر: الرموز السرية للفرق (لا تُعطَ إلا لأصحابها)</h3><div class="g">${cards}</div><script>setTimeout(()=>print(),300)<\/script></body></html>`);
+  w.document.close();
+}
+
+function tStore(s){
+  const P=s.settings.prices, open=s.settings.storeOpen;
+  const inputs={};
+  const toggle=async()=>{ await DB.tx(st=>{ st.settings.storeOpen=!st.settings.storeOpen; addLog(st, st.settings.storeOpen?'🟢 فتح المعلم المتجر':'🔴 أغلق المعلم المتجر'); return {ok:true}; }); };
+  const save=async()=>{
+    const np={}; for(const t of TOOLS){ const v=parseInt(inputs[t.k].value,10); if(isNaN(v)||v<0){ toast('سعر غير صحيح: '+t.name,true); return; } np[t.k]=v; }
+    await DB.tx(st=>{ st.settings.prices=np; return {ok:true}; }); toast('تم حفظ الأسعار');
+  };
+  const storeUrl=location.href.split('#')[0]+'#/store';
+  return h('div',{style:'display:grid;gap:18px'},
+    h('div',{class:'card',style:'text-align:center'},
+      h('div',{style:'font-size:50px'},open?'🟢':'🔴'),
+      h('h2',{},open?'المتجر مفتوح الآن':'المتجر مغلق الآن'),
+      h('p',{class:'muted'},'الطلاب لا يستطيعون شراء الدوائر ولا الأدوات إلا والمتجر مفتوح.'),
+      h('button',{class:open?'danger':'primary',style:'font-size:18px;padding:12px 30px',onclick:toggle},open?'إغلاق المتجر':'فتح المتجر')),
+    h('div',{class:'card'},h('h2',{},'رابط المتجر للطلاب'),
+      h('div',{class:'row'},h('input',{value:storeUrl,readonly:true,style:'flex:1;direction:ltr;min-width:220px'}),
+        h('button',{onclick:()=>{navigator.clipboard&&navigator.clipboard.writeText(storeUrl).then(()=>toast('تم نسخ الرابط'));}},'نسخ')),
+      DB.mode==='local'?h('p',{style:'color:var(--gold);margin:8px 0 0;font-size:14px'},'تنبيه: اللعبة الآن في وضع التجربة، فالرابط يعمل على هذا الجهاز فقط حتى تُربط بـ Firebase.'):null),
+    h('div',{class:'card'},h('h2',{},'الأسعار (بالفلس)'),
+      h('table',{},h('tbody',{},TOOLS.map(t=>{ inputs[t.k]=h('input',{type:'number',min:'0',value:P[t.k],style:'width:100px'}); return h('tr',{},h('td',{},t.ic+' '+t.name),h('td',{class:'muted'},t.desc),h('td',{},inputs[t.k])); }))),
+      h('button',{class:'primary',style:'margin-top:10px',onclick:save},'حفظ الأسعار')));
+}
+function tLog(s){
+  const traps=Object.entries(s.traps).map(([k,tid])=>s.teams[tid]?h('span',{class:'pill gold',style:'margin:2px'},s.teams[tid].name+' · دائرة '+(+k.slice(1)+1)):null);
+  return h('div',{class:'grid2'},
+    h('div',{class:'card'},h('h2',{},'السجل الكامل'),logEl(s,80)),
+    h('div',{class:'card'},h('h2',{},'الفخاخ المزروعة (للمعلم فقط)'),traps.length?h('div',{},traps):h('div',{class:'muted'},'لا توجد فخاخ')));
+}
+function tSettings(s){
+  const pin=h('input',{type:'password',inputmode:'numeric',placeholder:'رمز جديد'});
+  const savePin=async()=>{ const v=pin.value.trim(); if(v.length<4){ toast('الرمز 4 أرقام على الأقل',true); return; }
+    await DB.tx(st=>{ st.settings.pin=v; return {ok:true}; }); sessionStorage.setItem('circles_t_'+GAME_ID,v); toast('تم تغيير رمز المعلم'); };
+  const resetBoard=async()=>{ if(!confirm('مسح كل الدوائر والفخاخ والمكافآت وإرجاع الفرق لنقاط البداية؟ الأرصدة والدرجات تبقى.')) return;
+    await DB.tx(st=>{ st.cells={}; st.traps={}; st.bonuses={}; for(const [id,t] of Object.entries(st.teams)){ st.cells[ck(t.start)]={o:id}; t.bonus=0; } addLog(st,'♻️ أعاد المعلم ضبط اللوحة'); return {ok:true}; }); toast('تمت إعادة ضبط اللوحة'); };
+  const resetAll=async()=>{ if(prompt('سيُحذف كل شيء: الفرق والدرجات واللوحة. اكتب كلمة «حذف» للتأكيد')!=='حذف') return;
+    await DB.tx(st=>{ const keep=st.settings; Object.assign(st,defaultState()); st.settings=keep; st.settings.storeOpen=false; return {ok:true}; }); toast('تم حذف كل البيانات'); };
+  const exportCsv=()=>{
+    const lines=[['الفريق','الطالب','التاريخ',...ITEMS.map(i=>i.label),'المجموع'].join(',')];
+    for(const [date,day] of Object.entries(s.scores).sort()) for(const [mid,rec] of Object.entries(day)){
+      const team=Object.values(s.teams).find(t=>t.members[mid]); if(!team) continue;
+      const vals=ITEMS.map(i=>rec[i.k]?i.v:0);
+      lines.push([team.name,team.members[mid].name,date,...vals,vals.reduce((a,b)=>a+b,0)].map(x=>'"'+String(x).replace(/"/g,'""')+'"').join(','));
+    }
+    const blob=new Blob(['﻿'+lines.join('\n')],{type:'text/csv;charset=utf-8'});
+    const a=h('a',{href:URL.createObjectURL(blob),download:'درجات-لعبة-الدوائر.csv'}); document.body.append(a); a.click(); a.remove();
+  };
+  return h('div',{style:'display:grid;gap:18px'},
+    h('div',{class:'card'},h('h2',{},'رمز دخول المعلم'),h('div',{class:'row'},pin,h('button',{class:'primary',onclick:savePin},'حفظ'))),
+    h('div',{class:'card'},h('h2',{},'تصدير الدرجات'),h('p',{class:'muted'},'ملف CSV يفتح في Excel: كل طالب وكل يوم وبنود الدرجات.'),h('button',{onclick:exportCsv},'⬇ تنزيل الدرجات')),
+    h('div',{class:'card'},h('h2',{},'وضع التخزين'),
+      h('p',{},DB.mode==='firebase'?'✅ متصل بـ Firebase: كل الأجهزة ترى نفس البيانات مباشرة.':'⚠️ وضع التجربة: البيانات محفوظة في هذا المتصفح فقط. لمشاركة الرابط مع الطلاب أضف إعدادات Firebase في أعلى الملف.')),
+    h('div',{class:'card'},h('h2',{style:'color:var(--red)'},'منطقة الحذف'),
+      h('div',{class:'row'},h('button',{class:'danger',onclick:resetBoard},'إعادة ضبط اللوحة فقط'),h('button',{class:'danger',onclick:resetAll},'حذف كل البيانات')),
+      h('button',{style:'margin-top:10px',onclick:()=>{sessionStorage.removeItem('circles_t_'+GAME_ID);render();}},'تسجيل خروج المعلم')));
+}
+
+/* ================== الصفحة الرئيسية والتوجيه ================== */
+function viewHome(){
+  return h('div',{class:'home'},
+    h('div',{style:'font-size:60px'},'⚪🟢🔵'),
+    h('h2',{style:'font-size:26px'},'لعبة الدوائر'),
+    h('p',{class:'muted'},'مسابقة لمراجعة دروس الدراسات الإسلامية لطلاب أولى متوسط. اجمع الدرجات، واشترِ الدوائر، وكوّن 4 متتالية لتربح مكافأة.'),
+    h('div',{class:'opts'},
+      h('a',{href:'#/board'},h('span',{},'🖥'),'لوحة العرض',h('small',{},'للشاشة أو جهاز العرض')),
+      h('a',{href:'#/store'},h('span',{},'🛒'),'متجر الفريق',h('small',{},'للطلاب بالرمز السري')),
+      h('a',{href:'#/teacher'},h('span',{},'📋'),'صفحة المعلم',h('small',{},'الدرجات والفرق والمتجر'))));
+}
+function route(){ return (location.hash.replace('#/','')||'home').split('?')[0]; }
+function render(){
+  const r=route(), s=DB.state, app=$('#app');
+  document.querySelectorAll('header nav a').forEach(a=>a.classList.toggle('on',a.dataset.r===r));
+  const keepScroll=window.scrollY;
+  const view = r==='board'?viewBoard(s): r==='store'?viewStore(s): r==='teacher'?viewTeacher(s): viewHome();
+  const active=document.activeElement, typing=active && active.tagName==='INPUT' && app.contains(active);
+  if(typing && (r==='teacher'||r==='store') && !justNavigated) { pendingRender=true; return; }
+  justNavigated=false;
+  app.replaceChildren(view);
+  window.scrollTo(0,keepScroll);
+}
+let pendingRender=false, justNavigated=true;
+document.addEventListener('focusout',()=>{ setTimeout(()=>{ if(pendingRender && !(document.activeElement&&document.activeElement.tagName==='INPUT')){ pendingRender=false; render(); } },150); });
+window.addEventListener('hashchange',()=>{ justNavigated=true; render(); window.scrollTo(0,0); });
+
+$('#school').textContent=SCHOOL+' · الدراسات الإسلامية - أولى متوسط';
+DB.on(()=>render());
+DB.init();
+if(DB.mode==='local') $('#modebar').append(h('div',{class:'modebar'},'وضع التجربة: البيانات على هذا الجهاز فقط. اربط Firebase لمشاركة الرابط مع الطلاب.'));
+render();
+</script>
+</body>
+</html>
