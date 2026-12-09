@@ -222,11 +222,19 @@ function toast(msg,bad){ document.querySelectorAll('.toast').forEach(t=>t.remove
 function fmtTime(ts){ const d=new Date(ts); return d.toLocaleTimeString('ar-SA',{hour:'2-digit',minute:'2-digit'}); }
 
 /* نقاط البداية: الزوايا ثم منتصفات الأطراف ثم الداخل، متباعدة قدر الإمكان */
-function startSpots(N){
-  const m=Math.floor(N/2), q=Math.max(1,Math.floor(N/4)), e=N-1;
-  const raw=[[0,0],[0,e],[e,0],[e,e],[0,m],[e,m],[m,0],[m,e],[q,q],[q,e-q],[e-q,q],[e-q,e-q],[m,m]];
-  const seen=new Set(), out=[];
-  for(const [r,c] of raw){ const k=key(r,c); if(!seen.has(k)){ seen.add(k); out.push(k); } }
+/* الأطراف بالترتيب حول اللوحة (مع عقارب الساعة) */
+function perimeter(N){
+  const out=[], e=N-1;
+  for(let c=0;c<=e;c++) out.push(key(0,c));
+  for(let r=1;r<=e;r++) out.push(key(r,e));
+  for(let c=e-1;c>=0;c--) out.push(key(e,c));
+  for(let r=e-1;r>=1;r--) out.push(key(r,0));
+  return out;
+}
+/* مواقع متساوية المسافات على الأطراف لعدد k من الفرق */
+function evenEdgeSpots(N,k){
+  const P=perimeter(N), out=[];
+  for(let i=0;i<k;i++) out.push(P[Math.round(i*P.length/k)%P.length]);
   return out;
 }
 
@@ -617,7 +625,8 @@ function tScores(s){
         h('td',{},mi===0?h('span',{class:'row',style:'gap:6px'},h('span',{class:'dot',style:'background:'+t.color}),t.name):''),
         h('td',{style:'font-weight:500'},m.name),
         ...ITEMS.map(it=>h('td',{},h('button',{class:'chk'+(rec[it.k]?' on':''),onclick:()=>toggleScore(tid,mid,it.k)},(rec[it.k]?'✓ ':'')+it.v))),
-        h('td',{style:'font-weight:800;color:var(--green)'},total)
+        h('td',{style:'font-weight:800;color:var(--green)'},total),
+        h('td',{},total?h('button',{class:'danger',style:'font-size:12px;padding:4px 8px',onclick:()=>resetStudent(tid,mid,m.name,total)},'تصفير'):null)
       ));
     });
   });
@@ -627,9 +636,21 @@ function tScores(s){
       h('div',{},h('h2',{style:'margin:0'},'تسجيل الدرجات'),h('div',{class:'muted'},'كل ضغطة تُحفظ فورًا وتُضاف لرصيد الفريق. اضغط مرة ثانية للإلغاء.')),
       h('div',{class:'row'},h('label',{class:'muted'},'اليوم'),dateInp)),
     h('div',{style:'overflow-x:auto'},h('table',{},
-      h('thead',{},h('tr',{},h('th',{},'الفريق'),h('th',{},'الطالب'),...ITEMS.map(it=>h('th',{},it.label)),h('th',{},'المجموع'))),
+      h('thead',{},h('tr',{},h('th',{},'الفريق'),h('th',{},'الطالب'),...ITEMS.map(it=>h('th',{},it.label)),h('th',{},'المجموع'),h('th',{},''))),
       h('tbody',{},rows))),
     h('p',{class:'muted',style:'margin:10px 0 0'},'مجموع درجات هذا اليوم: '+dayTotal+' · المشاركة تُحتسب مرة واحدة لكل طالب في اليوم'));
+}
+async function resetStudent(tid,mid,name,total){
+  const date=tUI.date;
+  if(!confirm('تصفير درجات '+name+' ليوم '+date+'؟ سيُخصم '+total+' فلس من رصيد فريقه.')) return;
+  await DB.tx(s=>{
+    const t=s.teams[tid]; const rec=s.scores[date]&&s.scores[date][mid]; if(!t||!rec) return {ok:false};
+    const sum=ITEMS.reduce((a,it)=>a+(rec[it.k]?it.v:0),0);
+    t.balance-=sum; t.earned-=sum; delete s.scores[date][mid];
+    addLog(s,'↩️ صفّر المعلم درجات '+name+' ليوم '+date+' (−'+sum+' فلس من '+t.name+')');
+    return {ok:true};
+  });
+  toast('تم تصفير درجات '+name);
 }
 async function toggleScore(tid,mid,k){
   const date=tUI.date, it=ITEMS.find(x=>x.k===k);
@@ -648,13 +669,44 @@ function newCode(s){
   let c; do{ c=String(Math.floor(1000+Math.random()*9000)); }while(used.has(c)); return c;
 }
 function pickStart(s){
-  const spots=startSpots(sizeOf(s));
-  const free=spots.filter(k=>!s.cells[k]);
-  const far=free.find(k=>!neighbors(s,k).some(n=>s.cells[n]));
-  if(far||free[0]) return far||free[0];
-  const N=sizeOf(s);
+  /* أبعد دائرة فارغة على الأطراف عن نقاط بداية الفرق الأخرى */
+  const N=sizeOf(s), P=perimeter(N), L=P.length;
+  const starts=Object.values(s.teams).map(t=>P.indexOf(t.start)).filter(i=>i>=0);
+  let best=null, bestD=-1;
+  P.forEach((k,i)=>{
+    if(s.cells[k]) return;
+    const d = starts.length ? Math.min(...starts.map(j=>{const x=Math.abs(i-j); return Math.min(x,L-x);})) : (i===0?L:0);
+    if(d>bestD){ bestD=d; best=k; }
+  });
+  if(best) return best;
   for(let r=0;r<N;r++)for(let c=0;c<N;c++){ const k=key(r,c); if(!s.cells[k]&&!neighbors(s,k).some(n=>s.cells[n])) return k; }
   return null;
+}
+/* توزيع كل الفرق بالتساوي على أطراف اللوحة */
+function redistributeStarts(st){
+  const N=sizeOf(st), ids=Object.keys(st.teams);
+  const spots=evenEdgeSpots(N,ids.length), P=perimeter(N);
+  const taken=new Set();
+  ids.forEach((id,i)=>{
+    const t=st.teams[id];
+    let k=spots[i];
+    if((st.cells[k]&&st.cells[k].o!==id)||taken.has(k)){
+      const j=P.indexOf(k);
+      for(let d=1;d<P.length;d++){ const c1=P[(j+d)%P.length]; if((!st.cells[c1]||st.cells[c1].o===id)&&!taken.has(c1)){k=c1;break;} }
+    }
+    taken.add(k);
+    if(t.start!==k){
+      const old=t.start;
+      const onlyStart = st.cells[old] && st.cells[old].o===id && teamCells(st,id).length===1;
+      if(onlyStart) delete st.cells[old];
+      t.start=k; delete st.traps[k]; st.cells[k]={o:id};
+    }
+  });
+}
+async function redistributeAll(){
+  if(!confirm('توزيع نقاط بداية كل الفرق بالتساوي على أطراف اللوحة؟ (الفريق الذي ليس له إلا نقطة البداية تنتقل دائرته، ومن عنده دوائر أخرى تبقى له)')) return;
+  await DB.tx(st=>{ redistributeStarts(st); addLog(st,'📍 وزّع المعلم الفرق على أطراف اللوحة'); return {ok:true}; });
+  toast('تم توزيع الفرق على الأطراف');
 }
 function tTeams(s){
   const n1=h('input',{placeholder:'الطالب الأول'}), n2=h('input',{placeholder:'الطالب الثاني'}), tn=h('input',{placeholder:'اسم الفريق (اختياري)'});
@@ -779,7 +831,7 @@ async function resizeBoard(n){
     for(const [id,t] of Object.entries(st.teams)){
       if(!inBoard(st,t.start)){
         const mine=teamCells(st,id);
-        const ns = mine[0] || pickStart(st);
+        const ns = pickStart(st) || mine[0];
         if(!ns) return {ok:false,msg:'اللوحة صغيرة جدًا لعدد الفرق'};
         t.start=ns; st.cells[ns]={o:id};
       }
@@ -803,7 +855,8 @@ function tBoard(s){
   return h('div',{style:'display:grid;gap:18px'},
     h('div',{class:'card'},h('h2',{},'سعة اللوحة'),
       h('div',{class:'row'},h('span',{},'الحجم الحالي: '+N+'×'+N+' = '+(N*N)+' دائرة'),sel,h('button',{class:'primary',onclick:()=>resizeBoard(+sel.value)},'تطبيق')),
-      h('p',{class:'muted',style:'margin:8px 0 0'},'التكبير يضيف دوائر فارغة والدوائر الحالية تبقى مكانها. التصغير يحذف ما يقع خارج الحدود بعد تنبيهك.')),
+      h('p',{class:'muted',style:'margin:8px 0 0'},'التكبير يضيف دوائر فارغة والدوائر الحالية تبقى مكانها. التصغير يحذف ما يقع خارج الحدود بعد تنبيهك.'),
+      h('div',{class:'row',style:'margin-top:10px'},h('button',{onclick:redistributeAll},'📍 توزيع الفرق بالتساوي على الأطراف'),h('span',{class:'muted'},'الفرق الجديدة تُوضع تلقائيًا على الأطراف في أبعد مكان عن غيرها.'))),
     h('div',{class:'card'},h('h2',{},'إضافة وإنقاص الدوائر بيدك'),
       h('p',{class:'muted',style:'margin-top:0'},'اختر فريقًا ثم اضغط على أي دائرة لتصير له، أو اختر «إفراغ دائرة» ثم اضغط على الدائرة لحذفها (وتحذف الفخ إن كان فيها). لا يُشترط الاتصال، ونقاط البداية ★ لا تتعدل.'),
       chips,
